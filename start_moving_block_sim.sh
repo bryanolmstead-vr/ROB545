@@ -41,7 +41,8 @@ echo "========================================="
 echo "[1/3] Launching UF850 simulation..."
 
 ros2 launch rob545_bringup \
-    uf850_moveit_gazebo.launch.py &
+    uf850_moveit_gazebo.launch.py \
+    show_rviz:=false &
 
 LAUNCH_PID=$!
 

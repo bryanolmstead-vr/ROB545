@@ -17,6 +17,7 @@ def generate_launch_description():
     hw_ns = LaunchConfiguration('hw_ns', default='ufactory')
     start_at_ready_pose = LaunchConfiguration('start_at_ready_pose', default='true')
     attach_rpy = LaunchConfiguration('attach_rpy', default='"0 0 3.14159265"')
+    show_rviz = LaunchConfiguration('show_rviz', default='false')
     
     # robot moveit gazebo launch
     # xarm_moveit_config/launch/_robot_moveit_gazebo.launch.py
@@ -30,6 +31,7 @@ def generate_launch_description():
             'gz_type': 'gz',
             'start_at_ready_pose': start_at_ready_pose,
             'attach_rpy': attach_rpy,
+            'show_rviz': show_rviz,
         }.items(),
     )
     
@@ -43,6 +45,11 @@ def generate_launch_description():
             'attach_rpy',
             default_value='"0 0 3.14159265"',
             description='Fixed world-to-link_base roll, pitch, and yaw in radians',
+        ),
+        DeclareLaunchArgument(
+            'show_rviz',
+            default_value='false',
+            description='Start RViz when true',
         ),
         robot_moveit_gazebo_launch
     ])
