@@ -336,3 +336,17 @@ ros2 launch rob545_bringup uf850_moveit_gazebo.launch.py
 5. Implement feedforward control and evaluate tracking error.
 
 **Current status:** Both the moving-block simulation and MoveIt Servo controller work independently within the same Gazebo environment. The next priority is correcting the coordinate transformation and integrating them into a single closed-loop tracking system.
+
+### 11/27/2026 Integration with Nabin's work
+
+I merged nabin-uf850-gazebo into bryan-uf850-gazebo
+I created symlink `ln -s ~/xarm_ws ~/dev_ws` since his workspace is `~/dev_ws`
+I ran `start_moving_block_sim.sh` and it consumed all the machine
+Codex suggests disabling rviz
+In `start_moving_block_sim.sh` I added `show_rviz:=false` to the ros2 launch
+I added ccode to launch file so that this takes effect
+
+**TODO**
+My gigabyte brix computer is very old and struggles. It is black Friday and I can justify a new computer for school. I'm heading to Costco!
+
+
