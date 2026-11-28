@@ -344,9 +344,27 @@ I created symlink `ln -s ~/xarm_ws ~/dev_ws` since his workspace is `~/dev_ws`
 I ran `start_moving_block_sim.sh` and it consumed all the machine
 Codex suggests disabling rviz
 In `start_moving_block_sim.sh` I added `show_rviz:=false` to the ros2 launch
-I added ccode to launch file so that this takes effect
+I added code to launch file so that this takes effect
 
-**TODO**
-My gigabyte brix computer is very old and struggles. It is black Friday and I can justify a new computer for school. I'm heading to Costco!
+Bought a new computer (Cyberpower GXI2000CSTV4 at Costco with Intel Core Ultra 5 225F, NVIDIA GeForce RTX 5060
+32GB DDR5, 1TB NVME SSD.
+Installed Windows/Ubuntu dual boot.
+Installed ros2 jazzy, gazebo, ufactory xarm, ROB545 repo.
 
+I need to do this:
+```
+source /opt/ros/jazzy/setup.bash
+source ~/xarm_ws/install/setup.bash
+source ~/ROB545/install/setup.bash
+```
+Then run
+```
+~/ROB545/start_moving_block_sim.sh
+```
+Then run
+```
+python3 moving_block_servo.py --ros-args -p enable_motion:=true
+
+
+```
 
