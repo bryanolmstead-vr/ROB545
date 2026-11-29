@@ -1,4 +1,3 @@
-
 #!/usr/bin/env bash
 
 # ROB545 - Unified UF850 Moving Block Simulation
@@ -86,11 +85,11 @@ ros2 run ros_gz_sim create \
     --y -0.80 \
     --z 1.040
 
-# 5. Start circular motion
-echo "[3/3] Starting circular block motion..."
+# 5. Start block motion and desired-state publishing
+echo "[3/3] Starting block motion and state publisher..."
 
 python3 \
-    ~/ROB545/uf850_project/scripts/move_block.py &
+    ~/ROB545/uf850_project/scripts/block_move_publisher.py &
 
 MOVE_PID=$!
 
@@ -98,7 +97,7 @@ echo ""
 echo "========================================="
 echo " Simulation started."
 echo " UF850 + Gazebo + MoveIt Servo"
-echo " Moving block: circular trajectory"
+echo " Moving block with desired position/velocity publishing"
 echo "========================================="
 echo ""
 echo "Press Ctrl+C to stop."

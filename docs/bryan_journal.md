@@ -398,3 +398,7 @@ python3 ~/ROB545/uf850_project/scripts/moving_block_servo.py --ros-args -p enabl
 Some motion happened - that's good. 
 Now to make the program do more what it's supposed to do.
 
+### Combining block motion generation and publishing
+
+I created a new program block_move_publisher.py, taken from move_block.py. It creates the block and generates the movement profile. It sends the position to Gazebo with a service call. It publishes /block/target_position and /block/target_velocity. This is now all in one program so we don't need pbvs_feedback_monitor.py and the data is real-time.
+
