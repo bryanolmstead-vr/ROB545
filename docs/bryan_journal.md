@@ -365,6 +365,36 @@ Then run
 ```
 python3 moving_block_servo.py --ros-args -p enable_motion:=true
 
-
 ```
+
+### 11/28/2026
+I couldn't figure out how to get moving_block_servo.py to work. It didn't move anything.
+Per Nabin's journal it was supposed to move the robot toward the block.
+He hasn't been available for comment.
+I will use Codex to help me figure it out.
+
+**Proposed Workflow**
+Terminal 1 - runs the main simulation
+```
+source /opt/ros/jazzy/setup.bash
+source ~/xarm_ws/install/setup.bash
+source ~/ROB545/install/setup.bash
+~/ROB545/start_moving_block_sim.sh
+```
+Terminal 2 - runs the PBVS feedback monitor
+```
+source /opt/ros/jazzy/setup.bash
+source ~/xarm_ws/install/setup.bash
+source ~/ROB545/install/setup.bash
+python3 ~/ROB545/uf850_project/scripts/pbvs_feedback_monitor.py
+```
+Terminal 3 - runs the servoing algorithm
+```
+source /opt/ros/jazzy/setup.bash
+source ~/xarm_ws/install/setup.bash
+source ~/ROB545/install/setup.bash
+python3 ~/ROB545/uf850_project/scripts/moving_block_servo.py --ros-args -p enable_motion:=true
+```
+Some motion happened - that's good. 
+Now to make the program do more what it's supposed to do.
 
