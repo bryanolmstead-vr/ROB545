@@ -402,3 +402,41 @@ Now to make the program do more what it's supposed to do.
 
 I created a new program block_move_publisher.py, taken from move_block.py. It creates the block and generates the movement profile. It sends the position to Gazebo with a service call. It publishes /block/target_position and /block/target_velocity. This is now all in one program so we don't need pbvs_feedback_monitor.py and the data is real-time.
 
+Here's how to run it:
+
+Terminal 1 - runs the main simulation
+Many parameters of the block are configurable
+```
+source /opt/ros/jazzy/setup.bash
+source ~/xarm_ws/install/setup.bash
+source ~/ROB545/install/setup.bash
+
+~/ROB545/start_moving_block_sim.sh --ros-args \
+  -p center_x:=0.350 \
+  -p center_y:=-0.925 \
+  -p block_z:=1.040 \
+  -p radius:=0.090 \
+  -p linear_speed_mps:=0.100 \
+  -p approach_height_m:=0.050
+```
+
+Terminal 2 - runs the servoing algorithm
+This example sets Kp=1, Kd=0, and max_speed=1.0 (m/s)
+It is set to run for 10 seconds.
+Sourcing only needs to be done once in the terminal.
+```
+source /opt/ros/jazzy/setup.bash
+source ~/xarm_ws/install/setup.bash
+source ~/ROB545/install/setup.bash
+
+python3 ~/ROB545/uf850_project/scripts/moving_block_servo.py --ros-args \
+  -p enable_motion:=true \
+  -p kp:=10.0 \
+  -p kd:=0.0 \
+  -p max_speed:=1.000 \
+  -p max_initial_error:=1.000 \
+  -p max_runtime:=30.0
+```
+
+
+

@@ -89,7 +89,7 @@ ros2 run ros_gz_sim create \
 echo "[3/3] Starting block motion and state publisher..."
 
 python3 \
-    ~/ROB545/uf850_project/scripts/block_move_publisher.py &
+    ~/ROB545/uf850_project/scripts/block_move_publisher.py "$@" &
 
 MOVE_PID=$!
 

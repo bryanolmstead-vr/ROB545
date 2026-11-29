@@ -5,7 +5,8 @@
 ROB545 - UF850 Moving Block Cartesian Controller
 
 Subscribes:
-    /pbvs/target_in_base
+    /block/target_position
+    /block/target_velocity
 
 Reads:
     link_base -> link_eef from ROS TF
@@ -23,7 +24,7 @@ import rclpy
 from rclpy.node import Node
 from rclpy.time import Time
 
-from geometry_msgs.msg import PointStamped, TwistStamped
+from geometry_msgs.msg import PointStamped, Vector3Stamped, TwistStamped
 
 from tf2_ros import Buffer, TransformListener, TransformException
 from moveit_msgs.srv import ServoCommandType
@@ -41,8 +42,9 @@ class MovingBlockServo(Node):
             )
 ])
         self.declare_parameter("enable_motion", False)
-        self.declare_parameter("kp", 0.5)
-        self.declare_parameter("max_speed", 0.01)
+        self.declare_parameter("kp", 1.0)
+        self.declare_parameter("kd", 0.0)
+        self.declare_parameter("max_speed", 0.5)
         self.declare_parameter("max_runtime", 5.0)
         self.declare_parameter("target_timeout", 0.5)
         self.declare_parameter("max_initial_error", 0.7)
@@ -51,6 +53,7 @@ class MovingBlockServo(Node):
             self.get_parameter("enable_motion").value
         )
         self.kp = float(self.get_parameter("kp").value)
+        self.kd = float(self.get_parameter("kd").value)
         self.max_speed = float(
             self.get_parameter("max_speed").value
         )
@@ -64,8 +67,14 @@ class MovingBlockServo(Node):
             self.get_parameter("max_initial_error").value
         )
 
-        self.target = None
-        self.target_received_at = None
+        self.target_position = None
+        self.target_velocity = None
+        self.position_received_at = None
+        self.velocity_received_at = None
+        self.position_stamp_ns = None
+        self.velocity_stamp_ns = None
+        self.previous_error = None
+        self.previous_control_time = None
         self.started_at = None
         self.done = False
         self.initial_error_checked = False
@@ -73,8 +82,15 @@ class MovingBlockServo(Node):
 
         self.create_subscription(
             PointStamped,
-            "/pbvs/target_in_base",
-            self.target_callback,
+            "/block/target_position",
+            self.target_position_callback,
+            10
+        )
+
+        self.create_subscription(
+            Vector3Stamped,
+            "/block/target_velocity",
+            self.target_velocity_callback,
             10
         )
 
@@ -100,31 +116,53 @@ class MovingBlockServo(Node):
 
         if self.enable_motion:
             self.get_logger().warn(
-                "MOTION ENABLED: 5-second low-speed test"
+                f"MOTION ENABLED: {self.max_runtime:.1f}-second feedforward P "
+                f"test (max speed {self.max_speed:.2f} m/s)"
             )
         else:
             self.get_logger().info(
                 "DRY RUN: Robot motion disabled"
             )
 
-    def target_callback(self, msg):
+    @staticmethod
+    def stamp_to_ns(stamp):
+        return stamp.sec * 1_000_000_000 + stamp.nanosec
 
+    def target_position_callback(self, msg):
         if msg.header.frame_id != "link_base":
             self.get_logger().error(
-                "Target must be expressed in link_base"
+                "Target position must be expressed in link_base"
             )
             self.stop()
             return
 
         p = msg.point
-
         if not all(math.isfinite(v) for v in (p.x, p.y, p.z)):
-            self.get_logger().error("Invalid target position")
+            self.get_logger().error("Invalid target position message")
             self.stop()
             return
 
-        self.target = (p.x, p.y, p.z)
-        self.target_received_at = time.monotonic()
+        self.target_position = (p.x, p.y, p.z)
+        self.position_stamp_ns = self.stamp_to_ns(msg.header.stamp)
+        self.position_received_at = time.monotonic()
+
+    def target_velocity_callback(self, msg):
+        if msg.header.frame_id != "link_base":
+            self.get_logger().error(
+                "Target velocity must be expressed in link_base"
+            )
+            self.stop()
+            return
+
+        v = msg.vector
+        if not all(math.isfinite(value) for value in (v.x, v.y, v.z)):
+            self.get_logger().error("Invalid target velocity message")
+            self.stop()
+            return
+
+        self.target_velocity = (v.x, v.y, v.z)
+        self.velocity_stamp_ns = self.stamp_to_ns(msg.header.stamp)
+        self.velocity_received_at = time.monotonic()
 
     def publish_velocity(self, vx, vy, vz):
 
@@ -184,18 +222,20 @@ class MovingBlockServo(Node):
 
         now = time.monotonic()
 
-        # Wait for the initial target and TF.
-
-        # Wait for a target and fresh TF before starting.
+        # Wait for a fresh, timestamp-matched position/velocity pair and TF.
         if self.started_at is None:
-
-            if self.target is None:
+            if self.target_position is None or self.target_velocity is None:
                 return
 
             if (
-                self.target_received_at is None
-                or now - self.target_received_at > self.target_timeout
+                self.position_received_at is None
+                or self.velocity_received_at is None
+                or now - self.position_received_at > self.target_timeout
+                or now - self.velocity_received_at > self.target_timeout
             ):
+                return
+
+            if abs(self.position_stamp_ns - self.velocity_stamp_ns) > 50_000_000:
                 return
 
             try:
@@ -226,15 +266,18 @@ class MovingBlockServo(Node):
             self.stop()
             return
 
-        # Stop if target measurements become stale.
+        # Stop if either target stream is stale or the pair is mismatched.
         if (
-            self.target is None
-            or self.target_received_at is None
-            or now - self.target_received_at
-               > self.target_timeout
+            self.target_position is None
+            or self.target_velocity is None
+            or self.position_received_at is None
+            or self.velocity_received_at is None
+            or now - self.position_received_at > self.target_timeout
+            or now - self.velocity_received_at > self.target_timeout
+            or abs(self.position_stamp_ns - self.velocity_stamp_ns) > 50_000_000
         ):
             self.get_logger().error(
-                "Target feedback stale; stopping"
+                "Target position/velocity feedback stale or mismatched; stopping"
             )
             self.stop()
             return
@@ -270,7 +313,7 @@ class MovingBlockServo(Node):
 
         # Position error in link_base.
         error = [
-            self.target[i] - ee[i]
+            self.target_position[i] - ee[i]
             for i in range(3)
         ]
 
@@ -290,10 +333,25 @@ class MovingBlockServo(Node):
 
             self.initial_error_checked = True
 
-        # Proportional Cartesian velocity.
+        # Estimate error derivative from consecutive control samples.
+        error_dot = [0.0, 0.0, 0.0]
+        if self.previous_error is not None and self.previous_control_time is not None:
+            dt = now - self.previous_control_time
+            if 0.0 < dt <= 0.25:
+                error_dot = [
+                    (error[i] - self.previous_error[i]) / dt
+                    for i in range(3)
+                ]
+
+        self.previous_error = error
+        self.previous_control_time = now
+
+        # Feedforward PD controller: v_out = Kp * xe + Kd * xe_dot + vd.
+        p_term = [self.kp * e for e in error]
+        d_term = [self.kd * de for de in error_dot]
         velocity = [
-            self.kp * e
-            for e in error
+            p_term[i] + d_term[i] + self.target_velocity[i]
+            for i in range(3)
         ]
 
         speed = math.sqrt(
@@ -308,10 +366,12 @@ class MovingBlockServo(Node):
 
         if now - self.last_log_at >= 1.0:
             self.get_logger().info(
-                f"target={tuple(round(x, 3) for x in self.target)} "
+                f"target={tuple(round(x, 3) for x in self.target_position)} "
                 f"EE={tuple(round(x, 3) for x in ee)} "
                 f"error={distance:.3f} m "
-                f"velocity={tuple(round(v, 3) for v in velocity)}"
+                f"vd={tuple(round(v, 3) for v in self.target_velocity)} "
+                f"d_term={tuple(round(v, 3) for v in d_term)} "
+                f"vout={tuple(round(v, 3) for v in velocity)}"
             )
             self.last_log_at = now
 

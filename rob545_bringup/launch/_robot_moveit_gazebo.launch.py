@@ -134,6 +134,8 @@ def launch_setup(context, *args, **kwargs):
         'xarm_moveit_servo',
         'config/xarm_moveit_servo_config.yaml'
     )
+    # Use MoveIt Servo's documented default; the xArm config sets this to 10.0.
+    servo_yaml['lower_singularity_threshold'] = 17.0
     servo_yaml['move_group_name'] = xarm_type
     xarm_traj_controller = '{}{}_traj_controller'.format(
         prefix.perform(context), xarm_type

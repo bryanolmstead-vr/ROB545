@@ -129,7 +129,7 @@ class BlockMovePublisher(Node):
             "radius": 0.04,
             "block_z": 1.040,
             "approach_height_m": 0.15,
-            "period_s": 16.0,
+            "linear_speed_mps": 0.015707963267948967,
             "update_interval_s": 0.05,
             "model_to_base_yaw_deg": 180.0,
             "service_timeout_ms": 2000,
@@ -143,17 +143,20 @@ class BlockMovePublisher(Node):
         self.pose_topic = p("gazebo_pose_topic")
         self.set_pose_service = p("gazebo_set_pose_service")
         self.base_frame = p("base_frame")
-        self.period = float(p("period_s"))
         self.interval = float(p("update_interval_s"))
         self.radius = float(p("radius"))
+        self.speed = float(p("linear_speed_mps"))
         self.center_x = float(p("center_x"))
         self.center_y = float(p("center_y"))
         self.block_z = float(p("block_z"))
         self.approach_height = float(p("approach_height_m"))
         self.model_to_base_yaw = math.radians(float(p("model_to_base_yaw_deg")))
         self.service_timeout_ms = int(p("service_timeout_ms"))
-        if self.period <= 0 or self.interval <= 0:
-            raise ValueError("period_s and update_interval_s must be positive")
+        if self.radius <= 0 or self.speed <= 0 or self.interval <= 0:
+            raise ValueError(
+                "radius, linear_speed_mps, and update_interval_s must be positive"
+            )
+        self.period = 2.0 * math.pi * self.radius / self.speed
 
         self.position_pub = self.create_publisher(PointStamped, p("position_topic"), 10)
         self.velocity_pub = self.create_publisher(Vector3Stamped, p("velocity_topic"), 10)
@@ -169,7 +172,8 @@ class BlockMovePublisher(Node):
 
         self.get_logger().info(
             f"Publishing target position and velocity in {self.base_frame}; "
-            f"circle radius={self.radius:.3f} m, period={self.period:.2f} s, "
+            f"circle radius={self.radius:.3f} m, speed={self.speed:.4f} m/s, "
+            f"period={self.period:.2f} s, "
             f"updates={1/self.interval:.1f} Hz"
         )
 
