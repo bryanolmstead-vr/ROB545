@@ -438,5 +438,38 @@ python3 ~/ROB545/uf850_project/scripts/moving_block_servo.py --ros-args \
   -p max_runtime:=30.0
 ```
 
+### Final changes
+The simulation runs. It was challenging to find a robot position that didn't cause singularities. Changes were made to reduce debug printing, make a csv file of useful data and speed up the processing rate to handle faster motions. 
+
+Here's how the new commands work:
+
+```
+~/ROB545/start_moving_block_sim.sh --ros-args \
+  -p center_x:=0.350 \
+  -p center_y:=-0.925 \
+  -p block_z:=1.040 \
+  -p radius:=0.090 \
+  -p radius_x:=0.090 \
+  -p radius_y:=0.090 \
+  -p linear_speed_mps:=0.100 \
+  -p approach_height_m:=0.050
+```
+
+```
+python3 ~/ROB545/uf850_project/scripts/moving_block_servo.py --ros-args \
+  -p enable_motion:=true \
+  -p kp:=10.0 \
+  -p kd:=0.0 \
+  -p max_speed:=1.0 \
+  -p max_initial_error:=1.0 \
+  -p max_runtime:=30.0 \
+  -p csv_log_path:=/home/vrobotics/ROB545/servo_tracking.csv
+```
+
+max robot speed (when moving to a still object) is only 0.229m/s when I set it to be 1m/s. I fixed it by turning off the butterworth filter and setting max speed in the start script to 1.0.
+
+It oscillates more when it gets to the target so its acting like a 2nd order system. good performance (ish) with kp=10, kd=0.4 on a static target starting from far away.
+
+
 
 

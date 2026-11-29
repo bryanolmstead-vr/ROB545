@@ -17,8 +17,10 @@ Publishes (only when motion enabled):
 Default mode: DRY RUN (no robot motion).
 """
 
+import csv
 import math
 import time
+from pathlib import Path
 
 import rclpy
 from rclpy.node import Node
@@ -48,6 +50,8 @@ class MovingBlockServo(Node):
         self.declare_parameter("max_runtime", 5.0)
         self.declare_parameter("target_timeout", 0.5)
         self.declare_parameter("max_initial_error", 0.7)
+        self.declare_parameter("control_rate_hz", 100.0)
+        self.declare_parameter("csv_log_path", "")
 
         self.enable_motion = bool(
             self.get_parameter("enable_motion").value
@@ -66,6 +70,30 @@ class MovingBlockServo(Node):
         self.max_initial_error = float(
             self.get_parameter("max_initial_error").value
         )
+        self.control_rate_hz = float(
+            self.get_parameter("control_rate_hz").value
+        )
+        self.csv_log_path = str(
+            self.get_parameter("csv_log_path").value
+        ).strip()
+        if self.control_rate_hz <= 0.0:
+            raise ValueError("control_rate_hz must be positive")
+
+        self.csv_file = None
+        self.csv_writer = None
+        self.csv_rows_since_flush = 0
+        if self.csv_log_path:
+            log_path = Path(self.csv_log_path).expanduser()
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            self.csv_file = log_path.open("w", newline="")
+            self.csv_writer = csv.writer(self.csv_file)
+            self.csv_writer.writerow([
+                "time_s",
+                "target_x_m", "target_y_m", "target_z_m",
+                "tcp_x_m", "tcp_y_m", "tcp_z_m",
+            ])
+            self.csv_file.flush()
+            self.get_logger().info(f"CSV tracking log: {log_path}")
 
         self.target_position = None
         self.target_velocity = None
@@ -78,7 +106,6 @@ class MovingBlockServo(Node):
         self.started_at = None
         self.done = False
         self.initial_error_checked = False
-        self.last_log_at = 0.0
 
         self.create_subscription(
             PointStamped,
@@ -111,7 +138,7 @@ class MovingBlockServo(Node):
         )
 
         self.timer = self.create_timer(
-            0.05, self.control_step
+            1.0 / self.control_rate_hz, self.control_step
         )
 
         if self.enable_motion:
@@ -364,16 +391,17 @@ class MovingBlockServo(Node):
 
         self.publish_velocity(*velocity)
 
-        if now - self.last_log_at >= 1.0:
-            self.get_logger().info(
-                f"target={tuple(round(x, 3) for x in self.target_position)} "
-                f"EE={tuple(round(x, 3) for x in ee)} "
-                f"error={distance:.3f} m "
-                f"vd={tuple(round(v, 3) for v in self.target_velocity)} "
-                f"d_term={tuple(round(v, 3) for v in d_term)} "
-                f"vout={tuple(round(v, 3) for v in velocity)}"
-            )
-            self.last_log_at = now
+        if self.csv_writer is not None:
+            sim_time_s = self.get_clock().now().nanoseconds / 1e9
+            self.csv_writer.writerow([
+                f"{sim_time_s:.6f}",
+                *(f"{value:.6f}" for value in self.target_position),
+                *(f"{value:.6f}" for value in ee),
+            ])
+            self.csv_rows_since_flush += 1
+            if self.csv_rows_since_flush >= max(1, int(self.control_rate_hz)):
+                self.csv_file.flush()
+                self.csv_rows_since_flush = 0
 
 
     def stop(self):
@@ -396,6 +424,10 @@ class MovingBlockServo(Node):
             )
 
         self.timer.cancel()
+        if self.csv_file is not None:
+            self.csv_file.flush()
+            self.csv_file.close()
+            self.csv_file = None
 
 
 def main():

@@ -136,6 +136,10 @@ def launch_setup(context, *args, **kwargs):
     )
     # Use MoveIt Servo's documented default; the xArm config sets this to 10.0.
     servo_yaml['lower_singularity_threshold'] = 17.0
+    # Match the controller's 1.0 m/s cap; Jazzy uses this for speed_units twists.
+    servo_yaml['scale']['linear'] = 1.0
+    # Diagnostic run: bypass Servo's joint-command smoothing to measure its lag.
+    servo_yaml['use_smoothing'] = False
     servo_yaml['move_group_name'] = xarm_type
     xarm_traj_controller = '{}{}_traj_controller'.format(
         prefix.perform(context), xarm_type

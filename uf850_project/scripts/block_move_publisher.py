@@ -48,10 +48,9 @@ def gazebo_motion_worker(config, start_time):
     gz_node = GazeboNode()
     interval = config["update_interval_s"]
     period = config["period_s"]
-    omega = 2.0 * math.pi / period
+    omega = 0.0 if period is None else 2.0 * math.pi / period
     next_update = time.monotonic()
     report_at = next_update + 2.0
-    accepted = 0
     failed = 0
     last_result = "waiting for first request"
 
@@ -60,8 +59,8 @@ def gazebo_motion_worker(config, start_time):
         angle = omega * elapsed
         request = Pose()
         request.name = config["block_name"]
-        request.position.x = config["center_x"] + config["radius"] * math.cos(angle)
-        request.position.y = config["center_y"] + config["radius"] * math.sin(angle)
+        request.position.x = config["center_x"] + config["radius_x"] * math.cos(angle)
+        request.position.y = config["center_y"] + config["radius_y"] * math.sin(angle)
         request.position.z = config["block_z"]
         request.orientation.w = 1.0
 
@@ -78,8 +77,9 @@ def gazebo_motion_worker(config, start_time):
         request_ms = (time.monotonic() - request_started) * 1000.0
 
         if result and response is not None and response.data:
-            accepted += 1
             last_result = f"accepted ({request_ms:.1f} ms)"
+            if period is None:
+                return
         else:
             failed += 1
             if response is not None and not result:
@@ -94,13 +94,12 @@ def gazebo_motion_worker(config, start_time):
 
         now = time.monotonic()
         if now >= report_at:
-            print(
-                "[block_move_publisher Gazebo worker] "
-                f"2 s status: accepted={accepted}, failed={failed}; "
-                f"latest: {last_result}",
-                flush=True,
-            )
-            accepted = 0
+            if failed:
+                print(
+                    "[block_move_publisher] "
+                    f"Gazebo pose update failures={failed}; latest: {last_result}",
+                    flush=True,
+                )
             failed = 0
             report_at = now + 2.0
 
@@ -126,11 +125,14 @@ class BlockMovePublisher(Node):
             "velocity_topic": "/block/target_velocity",
             "center_x": 0.30,
             "center_y": -0.80,
-            "radius": 0.04,
+            "radius_x": 0.04,
+            "radius_y": 0.04,
+            # Backward compatibility: nonnegative radius sets both radii.
+            "radius": -1.0,
             "block_z": 1.040,
             "approach_height_m": 0.15,
             "linear_speed_mps": 0.015707963267948967,
-            "update_interval_s": 0.05,
+            "update_interval_s": 0.01,
             "model_to_base_yaw_deg": 180.0,
             "service_timeout_ms": 2000,
         }
@@ -144,7 +146,15 @@ class BlockMovePublisher(Node):
         self.set_pose_service = p("gazebo_set_pose_service")
         self.base_frame = p("base_frame")
         self.interval = float(p("update_interval_s"))
-        self.radius = float(p("radius"))
+        self.radius_x = float(p("radius_x"))
+        self.radius_y = float(p("radius_y"))
+        legacy_radius = float(p("radius"))
+        if legacy_radius >= 0.0:
+            self.radius_x = legacy_radius
+            self.radius_y = legacy_radius
+            self.get_logger().warning(
+                "Parameter 'radius' is deprecated; use 'radius_x' and 'radius_y'"
+            )
         self.speed = float(p("linear_speed_mps"))
         self.center_x = float(p("center_x"))
         self.center_y = float(p("center_y"))
@@ -152,11 +162,21 @@ class BlockMovePublisher(Node):
         self.approach_height = float(p("approach_height_m"))
         self.model_to_base_yaw = math.radians(float(p("model_to_base_yaw_deg")))
         self.service_timeout_ms = int(p("service_timeout_ms"))
-        if self.radius <= 0 or self.speed <= 0 or self.interval <= 0:
+        if (
+            self.radius_x < 0.0
+            or self.radius_y < 0.0
+            or self.speed <= 0.0
+            or self.interval <= 0.0
+        ):
             raise ValueError(
-                "radius, linear_speed_mps, and update_interval_s must be positive"
+                "radii must be nonnegative; linear_speed_mps and "
+                "update_interval_s must be positive"
             )
-        self.period = 2.0 * math.pi * self.radius / self.speed
+        largest_radius = max(self.radius_x, self.radius_y)
+        self.period = (
+            None if largest_radius == 0.0
+            else 2.0 * math.pi * largest_radius / self.speed
+        )
 
         self.position_pub = self.create_publisher(PointStamped, p("position_topic"), 10)
         self.velocity_pub = self.create_publisher(Vector3Stamped, p("velocity_topic"), 10)
@@ -170,11 +190,16 @@ class BlockMovePublisher(Node):
         ):
             raise RuntimeError(f"Could not subscribe to Gazebo topic {self.pose_topic}")
 
+        if self.period is None:
+            path_description = "static block target"
+        else:
+            path_description = (
+                f"ellipse radii=({self.radius_x:.3f}, {self.radius_y:.3f}) m, "
+                f"peak speed={self.speed:.4f} m/s, period={self.period:.2f} s"
+            )
         self.get_logger().info(
             f"Publishing target position and velocity in {self.base_frame}; "
-            f"circle radius={self.radius:.3f} m, speed={self.speed:.4f} m/s, "
-            f"period={self.period:.2f} s, "
-            f"updates={1/self.interval:.1f} Hz"
+            f"{path_description}, updates={1/self.interval:.1f} Hz"
         )
 
         self.gazebo_config = {
@@ -182,7 +207,8 @@ class BlockMovePublisher(Node):
             "gazebo_set_pose_service": self.set_pose_service,
             "center_x": self.center_x,
             "center_y": self.center_y,
-            "radius": self.radius,
+            "radius_x": self.radius_x,
+            "radius_y": self.radius_y,
             "block_z": self.block_z,
             "period_s": self.period,
             "update_interval_s": self.interval,
@@ -206,12 +232,12 @@ class BlockMovePublisher(Node):
                     break
 
     def desired_state(self, elapsed, robot_pose):
-        omega = 2.0 * math.pi / self.period
+        omega = 0.0 if self.period is None else 2.0 * math.pi / self.period
         angle = omega * elapsed
-        x = self.center_x + self.radius * math.cos(angle)
-        y = self.center_y + self.radius * math.sin(angle)
-        vx = -self.radius * omega * math.sin(angle)
-        vy = self.radius * omega * math.cos(angle)
+        x = self.center_x + self.radius_x * math.cos(angle)
+        y = self.center_y + self.radius_y * math.sin(angle)
+        vx = -self.radius_x * omega * math.sin(angle)
+        vy = self.radius_y * omega * math.cos(angle)
 
         model_position, model_orientation = robot_pose
         goal_world = (x, y, self.block_z + self.approach_height)
@@ -229,8 +255,6 @@ class BlockMovePublisher(Node):
 
     def publish_loop(self):
         next_update = time.monotonic()
-        report_at = next_update + 2.0
-        published_pairs = 0
         while rclpy.ok():
             with self.lock:
                 robot_pose = self.robot_pose
@@ -254,16 +278,6 @@ class BlockMovePublisher(Node):
             velocity_msg.vector.x, velocity_msg.vector.y, velocity_msg.vector.z = velocity_base
             self.position_pub.publish(position_msg)
             self.velocity_pub.publish(velocity_msg)
-            published_pairs += 1
-
-            now = time.monotonic()
-            if now >= report_at:
-                self.get_logger().info(
-                    f"2 s status: ROS desired-state pairs published="
-                    f"{published_pairs} (~{published_pairs/2.0:.1f} Hz)"
-                )
-                published_pairs = 0
-                report_at = now + 2.0
 
             next_update += self.interval
             delay = next_update - time.monotonic()
