@@ -162,6 +162,12 @@ class BlockMovePublisher(Node):
         self.approach_height = float(p("approach_height_m"))
         self.model_to_base_yaw = math.radians(float(p("model_to_base_yaw_deg")))
         self.service_timeout_ms = int(p("service_timeout_ms"))
+        self.get_logger().info(
+            "Block target parameters: "
+            f"center_x={self.center_x:.3f}, center_y={self.center_y:.3f}, "
+            f"block_z={self.block_z:.3f}, "
+            f"approach_height_m={self.approach_height:.3f}"
+        )
         if (
             self.radius_x < 0.0
             or self.radius_y < 0.0
