@@ -630,6 +630,8 @@ Continued experiments
 
 This completes all the data. Next to make plots.
 
+I asked codex to make me a program plotter.py that would plot from the csv files in both 2D xy, xz, yz plots of desired and actual trajectories and to make time series plots of the difference between actual and desired.
+
 
 
 
