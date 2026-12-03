@@ -57,6 +57,7 @@ def launch_setup(context, *args, **kwargs):
     geometry_mesh_tcp_rpy = LaunchConfiguration('geometry_mesh_tcp_rpy', default='"0 0 0"')
 
     no_gui_ctrl = LaunchConfiguration('no_gui_ctrl', default=False)
+    show_rviz = LaunchConfiguration('show_rviz', default='false')
     ros_namespace = LaunchConfiguration('ros_namespace', default='').perform(context)
 
     gz_type = LaunchConfiguration('gz_type', default='gazebo').perform(context)
@@ -133,6 +134,12 @@ def launch_setup(context, *args, **kwargs):
         'xarm_moveit_servo',
         'config/xarm_moveit_servo_config.yaml'
     )
+    # Use MoveIt Servo's documented default; the xArm config sets this to 10.0.
+    servo_yaml['lower_singularity_threshold'] = 17.0
+    # Match the controller's 1.0 m/s cap; Jazzy uses this for speed_units twists.
+    servo_yaml['scale']['linear'] = 1.0
+    # Diagnostic run: bypass Servo's joint-command smoothing to measure its lag.
+    servo_yaml['use_smoothing'] = False
     servo_yaml['move_group_name'] = xarm_type
     xarm_traj_controller = '{}{}_traj_controller'.format(
         prefix.perform(context), xarm_type
@@ -171,7 +178,7 @@ def launch_setup(context, *args, **kwargs):
             'attach_xyz': attach_xyz,
             'attach_rpy': attach_rpy,
             'no_gui_ctrl': no_gui_ctrl,
-            'show_rviz': 'false',
+            'show_rviz': show_rviz,
             'use_sim_time': 'true',
             'moveit_config_dump': moveit_config_dump,
         }.items(),
@@ -187,7 +194,7 @@ def launch_setup(context, *args, **kwargs):
             'prefix': prefix,
             'moveit_config_dump': moveit_config_dump,
             'load_controller': 'true',
-            'show_rviz': 'true',
+            'show_rviz': show_rviz,
             'no_gui_ctrl': no_gui_ctrl,
             'gz_type': gz_type,
         }.items(),
@@ -207,6 +214,11 @@ def generate_launch_description():
             'start_at_ready_pose',
             default_value='true',
             description='Move the UF850 to the ROB545 visual-servo ready pose at startup',
+        ),
+        DeclareLaunchArgument(
+            'show_rviz',
+            default_value='false',
+            description='Start RViz when true',
         ),
         OpaqueFunction(function=launch_setup)
     ])

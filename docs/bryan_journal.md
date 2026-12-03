@@ -287,3 +287,353 @@ python3 src/ROB545/rob545_bringup/scripts/cartesian_point_servo.py
 **Short video of servoing to a point**
 
 ![Servo Video](images/UF850-Servo.mp4)
+## November 14–15, 2026 — MoveIt Servo and Moving Block Integration
+
+**Objective:** Integrate my moving-block simulation and PBVS feedback monitor with Bryan's MoveIt Servo implementation to prepare for continuous visual tracking using the UF850.
+
+### 1. GitHub and Workspace Integration
+
+- Committed and pushed the updated `move_block.py` and `pbvs_feedback_monitor.py` to my branch (`bf0c185`).
+- Removed the 24-second movement limit and updated the script to continue after failed Gazebo pose requests.
+- Merged Bryan's latest `main` branch into `nabin-uf850-gazebo` (`ba2c5a7`).
+- Configured symbolic links so both `uf850_project` and `rob545_bringup` build directly from the Git repository.
+- Encountered a build error caused by outdated files referencing `move_block_backup.py`. Fixed it by cleaning the old package build directory and rebuilding both packages successfully.
+
+### 2. Testing MoveIt Servo
+
+Launched Bryan's integrated UF850 simulation using:
+
+```bash
+ros2 launch rob545_bringup uf850_moveit_gazebo.launch.py
+```
+
+- Verified that both ROS 2 controllers were active and end-effector TF was available.
+- Encountered duplicate ROS nodes because my previous simulation and MoveIt IK processes were still running. Resolved this by stopping the old processes and restarting the integrated simulation.
+- Tested Bryan's Cartesian Servo controller with a nearby target position of `(0.480, -0.040, 0.240)` m.
+- Successfully reduced the position error from **0.043 m to within 0.010 m**, confirming that MoveIt Servo could control the UF850 through Cartesian velocity commands.
+
+### 3. Moving Block on Bryan's Table
+
+- Kept Bryan's robot configuration, which positions the end effector above the table.
+- Inspected the Gazebo table model and determined the tabletop surface height (1.015 m).
+- Spawned my 5 cm block on the tabletop at `(0.30, -0.80, 1.040)` m.
+- Updated the circular trajectory to a **0.04 m radius and 16-second period**.
+- Successfully demonstrated continuous circular block motion in Bryan's Gazebo environment.
+
+### 4. PBVS Feedback Monitor
+
+- Fixed a Python indentation error in `pbvs_feedback_monitor.py`.
+- Successfully received the block and robot poses from Gazebo and the end-effector pose from TF.
+- Calculated position errors and proportional Cartesian velocity previews without commanding the robot.
+- Observed an unexpectedly large tracking error of approximately **0.87–0.92 m**, suggesting a possible mismatch between Gazebo world coordinates and the robot's `link_base` frame.
+
+### 5. Next Steps
+
+1. Verify the coordinate transformation between Gazebo world and `link_base`.
+2. Connect the moving block's position feedback to Bryan's MoveIt Servo controller.
+3. Demonstrate continuous moving-block tracking using proportional feedback.
+4. Add an RGB-D camera for actual visual-servoing measurements.
+5. Implement feedforward control and evaluate tracking error.
+
+**Current status:** Both the moving-block simulation and MoveIt Servo controller work independently within the same Gazebo environment. The next priority is correcting the coordinate transformation and integrating them into a single closed-loop tracking system.
+
+### 11/27/2026 Integration with Nabin's work
+
+I merged nabin-uf850-gazebo into bryan-uf850-gazebo
+I created symlink `ln -s ~/xarm_ws ~/dev_ws` since his workspace is `~/dev_ws`
+I ran `start_moving_block_sim.sh` and it consumed all the machine
+Codex suggests disabling rviz
+In `start_moving_block_sim.sh` I added `show_rviz:=false` to the ros2 launch
+I added code to launch file so that this takes effect
+
+Bought a new computer (Cyberpower GXI2000CSTV4 at Costco with Intel Core Ultra 5 225F, NVIDIA GeForce RTX 5060
+32GB DDR5, 1TB NVME SSD.
+Installed Windows/Ubuntu dual boot.
+Installed ros2 jazzy, gazebo, ufactory xarm, ROB545 repo.
+
+I need to do this:
+```
+source /opt/ros/jazzy/setup.bash
+source ~/xarm_ws/install/setup.bash
+source ~/ROB545/install/setup.bash
+```
+Then run
+```
+~/ROB545/start_moving_block_sim.sh
+```
+Then run
+```
+python3 moving_block_servo.py --ros-args -p enable_motion:=true
+
+```
+
+### 11/28/2026
+I couldn't figure out how to get moving_block_servo.py to work. It didn't move anything.
+Per Nabin's journal it was supposed to move the robot toward the block.
+He hasn't been available for comment.
+I will use Codex to help me figure it out.
+
+**Proposed Workflow**
+Terminal 1 - runs the main simulation
+```
+source /opt/ros/jazzy/setup.bash
+source ~/xarm_ws/install/setup.bash
+source ~/ROB545/install/setup.bash
+~/ROB545/start_moving_block_sim.sh
+```
+Terminal 2 - runs the PBVS feedback monitor
+```
+source /opt/ros/jazzy/setup.bash
+source ~/xarm_ws/install/setup.bash
+source ~/ROB545/install/setup.bash
+python3 ~/ROB545/uf850_project/scripts/pbvs_feedback_monitor.py
+```
+Terminal 3 - runs the servoing algorithm
+```
+source /opt/ros/jazzy/setup.bash
+source ~/xarm_ws/install/setup.bash
+source ~/ROB545/install/setup.bash
+python3 ~/ROB545/uf850_project/scripts/moving_block_servo.py --ros-args -p enable_motion:=true
+```
+Some motion happened - that's good. 
+Now to make the program do more what it's supposed to do.
+
+### Combining block motion generation and publishing
+
+I created a new program block_move_publisher.py, taken from move_block.py. It creates the block and generates the movement profile. It sends the position to Gazebo with a service call. It publishes /block/target_position and /block/target_velocity. This is now all in one program so we don't need pbvs_feedback_monitor.py and the data is real-time.
+
+Here's how to run it:
+
+Terminal 1 - runs the main simulation
+Many parameters of the block are configurable
+```
+source /opt/ros/jazzy/setup.bash
+source ~/xarm_ws/install/setup.bash
+source ~/ROB545/install/setup.bash
+
+~/ROB545/start_moving_block_sim.sh --ros-args \
+  -p center_x:=0.350 \
+  -p center_y:=-0.925 \
+  -p block_z:=1.040 \
+  -p radius:=0.090 \
+  -p linear_speed_mps:=0.100 \
+  -p approach_height_m:=0.050
+```
+
+Terminal 2 - runs the servoing algorithm
+This example sets Kp=1, Kd=0, and max_speed=1.0 (m/s)
+It is set to run for 10 seconds.
+Sourcing only needs to be done once in the terminal.
+```
+source /opt/ros/jazzy/setup.bash
+source ~/xarm_ws/install/setup.bash
+source ~/ROB545/install/setup.bash
+
+python3 ~/ROB545/uf850_project/scripts/moving_block_servo.py --ros-args \
+  -p enable_motion:=true \
+  -p kp:=10.0 \
+  -p kd:=0.0 \
+  -p max_speed:=1.000 \
+  -p max_initial_error:=1.000 \
+  -p max_runtime:=30.0
+```
+
+### Final changes
+The simulation runs. It was challenging to find a robot position that didn't cause singularities. Changes were made to reduce debug printing, make a csv file of useful data and speed up the processing rate to handle faster motions. 
+
+Here's how the new commands work:
+
+on every terminal, source the appropriate scripts:
+```
+source /opt/ros/jazzy/setup.bash
+source ~/xarm_ws/install/setup.bash
+source ~/ROB545/install/setup.bash
+```
+
+start the simulation:
+```
+~/ROB545/start_moving_block_sim.sh --ros-args \
+  -p center_x:=0.350 \
+  -p center_y:=-0.925 \
+  -p block_z:=1.040 \
+  -p radius_x:=0.090 \
+  -p radius_y:=0.090 \
+  -p linear_speed_mps:=0.100 \
+  -p approach_height_m:=0.050
+```
+
+run the servoing algorithm:
+```
+python3 ~/ROB545/uf850_project/scripts/moving_block_servo.py --ros-args \
+  -p enable_motion:=true \
+  -p kp:=10.0 \
+  -p kd:=0.0 \
+  -p max_speed:=1.0 \
+  -p max_initial_error:=1.0 \
+  -p max_runtime:=30.0 \
+  -p csv_log_path:=/home/vrobotics/ROB545/servo_tracking.csv
+```
+
+max robot speed (when moving to a still object) is only 0.229m/s when I set it to be 1m/s. I fixed it by turning off the butterworth filter and setting max speed in the start script to 1.0.
+
+It oscillates more when it gets to the target so its acting like a 2nd order system. good performance (ish) with kp=10, kd=0.4 on a static target starting from far away.
+
+### 11/29/2026
+Working on scenarios for plotting. 
+
+I first want the block just moved in x from the approach height, so block_y=tcp_y, block_z=tcp_z - approach_height
+ran `ros2 topic echo /block/target_position` to see where the block is. ran `ros2 run tf2_ros tf2_echo link_base link_eef` to see where the tcp is.
+
+With `center_x:=0.350, center_y:=-0.925`, `/block/target_position = (0.385, 0.550, 0.169)` and `tcp=(0.481, 0.003, 0.239)`. From the Gazebo view, I can see y needs to be moved a little more negative (like maybe -0.100), x needs to be moved quite a bit negative (like -0.400), z needs to be moved up a bit (like 0.100). 
+
+Codex suggests this to put the block 50mm below the TCP
+```
+~/ROB545/start_moving_block_sim.sh --ros-args \
+  -p center_x:=-0.195 \
+  -p center_y:=-1.025 \
+  -p block_z:=1.212 \
+  -p radius_x:=0.000 \
+  -p radius_y:=0.000 \
+  -p linear_speed_mps:=0.100 \
+  -p approach_height_m:=0.050
+```
+
+To have block x=545 from the initial TCP:
+```
+~/ROB545/start_moving_block_sim.sh --ros-args \
+  -p center_x:=0.350 \
+  -p center_y:=-1.025 \
+  -p block_z:=1.212 \
+  -p radius_x:=0.000 \
+  -p radius_y:=0.000 \
+  -p linear_speed_mps:=0.100 \
+  -p approach_height_m:=0.050
+```
+
+and run the sim:
+```
+python3 ~/ROB545/uf850_project/scripts/moving_block_servo.py --ros-args \
+  -p enable_motion:=true \
+  -p kp:=10.0 \
+  -p kd:=0.0 \
+  -p max_speed:=1.0 \
+  -p max_initial_error:=1.0 \
+  -p max_runtime:=30.0 \
+  -p csv_log_path:=/home/vrobotics/ROB545/servo_tracking.csv
+```
+
+This worked. I saved the gazebo view as `gazebo-view.config`.
+
+So I will save runs with these experiments:
+| Experiment | Kp | Kd | Results |
+|---|---|---|---|
+| 1 | 1.0 | 0.0 | Slow and stable |
+| 2 | 2.0 | 0.0 | Faster and stable |
+| 3 | 5.0 | 0.0 | Faster with a little overshoot |
+| 4 | 10.0 | 0.0 | Fast with more overshoot |
+| 5 | 10.0 | 1.0 | Fast with continuous jerky oscillation |
+| 6 | 10.0 | 0.1 | Fast with overshoot |
+| 7 | 10.0 | 0.2 | Fast with overshoot |
+| 8 | 10.0 | 0.5 | Fast with slightly erratic small overshoot |
+| 9 | 10.0 | 0.3 | Fast with some overshoot |
+| 10 | 10.0 | 0.4 | Fast with rapid but a little jerky overshoot |
+| 11 | 10.0 | 1.5 | Fast with large erratic oscillation |
+| 12 | 5.0 | 0.5 | Pretty fast with good stopping |
+| 13 | 5.0 | 1.0 | Pretty fast with erratic overshoot |
+| 14 | 5.0 | 0.25 | Pretty fast and good stopping |
+| 15 | 5.0 | 0.3 | Pretty fast a little slow to stop |
+| 16 | 5.0 | 0.2 | Pretty fast and great stopping *** |
+
+Now run where the block is static on the table and with the tuned parameters:
+
+static
+```
+~/ROB545/start_moving_block_sim.sh --ros-args \
+  -p center_x:=0.350 \
+  -p center_y:=-0.925 \
+  -p block_z:=1.040 \
+  -p radius_x:=0.000 \
+  -p radius_y:=0.000 \
+  -p linear_speed_mps:=0.100 \
+  -p approach_height_m:=0.050
+```
+
+linear v=0.100
+```
+~/ROB545/start_moving_block_sim.sh --ros-args \
+  -p center_x:=0.350 \
+  -p center_y:=-1.025 \
+  -p block_z:=1.212 \
+  -p radius_x:=0.090 \
+  -p radius_y:=0.000 \
+  -p linear_speed_mps:=0.100 \
+  -p approach_height_m:=0.050
+```
+
+linear v=0.300
+```
+~/ROB545/start_moving_block_sim.sh --ros-args \
+  -p center_x:=0.350 \
+  -p center_y:=-1.025 \
+  -p block_z:=1.212 \
+  -p radius_x:=0.090 \
+  -p radius_y:=0.000 \
+  -p linear_speed_mps:=0.300 \
+  -p approach_height_m:=0.050
+```
+
+circular v=0.100, r=0.090
+```
+~/ROB545/start_moving_block_sim.sh --ros-args \
+  -p center_x:=0.350 \
+  -p center_y:=-0.925 \
+  -p block_z:=1.040 \
+  -p radius_x:=0.090 \
+  -p radius_y:=0.090 \
+  -p linear_speed_mps:=0.100 \
+  -p approach_height_m:=0.050
+```
+
+circular v=0.300, r=0.090
+```
+~/ROB545/start_moving_block_sim.sh --ros-args \
+  -p center_x:=0.350 \
+  -p center_y:=-0.925 \
+  -p block_z:=1.040 \
+  -p radius_x:=0.090 \
+  -p radius_y:=0.090 \
+  -p linear_speed_mps:=0.300 \
+  -p approach_height_m:=0.050
+```
+
+```
+python3 ~/ROB545/uf850_project/scripts/moving_block_servo.py --ros-args \
+  -p enable_motion:=true \
+  -p kp:=5.0 \
+  -p kd:=0.2 \
+  -p max_speed:=1.0 \
+  -p max_initial_error:=1.0 \
+  -p max_runtime:=30.0 \
+  -p csv_log_path:=/home/vrobotics/ROB545/servo_tracking.csv
+```
+
+Continued experiments
+| Experiment | Kp | Kd | Scenario |
+|---|---|---|---|
+| 16 | 5.0 | 0.2 | Tuned x axis only |
+| 17 | 5.0 | 0.2 | Tuned static |
+| 18 | 5.0 | 0.2 | Tuned linear v=0.100 |
+| 19 | 5.0 | 0.2 | Tuned linear v=0.300 slightly lags |
+| 20 | 5.0 | 0.2 | Tuned circular v=0.100 r=0.090 |
+| 21 | 5.0 | 0.2 | Tuned circular v=0.200 r=0.090 |
+| 22 | 5.0 | 0.3 | Tuned circular v=0.300 r=0.090 slightly lags |
+
+This completes all the data. Next to make plots.
+
+I asked codex to make me a program plotter.py that would plot from the csv files in both 2D xy, xz, yz plots of desired and actual trajectories and to make time series plots of the difference between actual and desired.
+
+
+
+
+
+
